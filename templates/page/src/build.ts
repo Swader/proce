@@ -1,0 +1,242 @@
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const SRC_DIR = import.meta.dir;
+const REPO_ROOT = join(SRC_DIR, "..");
+const DIST_DIR = join(REPO_ROOT, "dist");
+const PUBLIC_DIR = join(REPO_ROOT, "public");
+const DOTENV_PATH = join(REPO_ROOT, ".env");
+
+const DEFAULT_ICON_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAp7B8V4AAAAASUVORK5CYII=";
+const DEFAULT_ICON_DATA_URI = `data:image/png;base64,${DEFAULT_ICON_BASE64}`;
+
+function dataUri(mime: string, bytes: Uint8Array) {
+  const base64 = Buffer.from(bytes).toString("base64");
+  return `data:${mime};base64,${base64}`;
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      case "'":
+        return "&#39;";
+      default:
+        return ch;
+    }
+  });
+}
+
+async function readFileIfExists(path: string) {
+  try {
+    return await readFile(path);
+  } catch (err: any) {
+    if (err?.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+async function loadDotEnvIfPresent() {
+  try {
+    const raw = await readFile(DOTENV_PATH, "utf8");
+    for (const line of raw.split(/\r?\n/g)) {
+      const t = line.trim();
+      if (!t || t.startsWith("#")) continue;
+      const eq = t.indexOf("=");
+      if (eq === -1) continue;
+      const k = t.slice(0, eq).trim();
+      let v = t.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        v = v.slice(1, -1);
+      }
+      if (process.env[k] === undefined) process.env[k] = v;
+    }
+  } catch {
+    // Optional: users may already have loaded .env into their shell.
+  }
+}
+
+function readEnv(key: string, fallback = "") {
+  const raw = process.env[key];
+  return raw !== undefined ? raw : fallback;
+}
+
+async function resolveAppName() {
+  const fromEnv = (process.env.APP_NAME || "").trim();
+  if (fromEnv) return fromEnv;
+  return "Progressive Centralization Page";
+}
+
+async function resolveAppDescription() {
+  const fromEnv = (process.env.APP_DESCRIPTION || "").trim();
+  if (fromEnv) return fromEnv;
+  return "Single-file static page tuned for IPFS, ENS, and Arweave deployment.";
+}
+
+async function inlinePublicAssets(html: string) {
+  const readAsDataUri = async (name: string, mime: string, fallback: string) => {
+    const bytes = await readFileIfExists(join(PUBLIC_DIR, name));
+    if (!bytes) return fallback;
+    return dataUri(mime, bytes);
+  };
+
+  const faviconIco = await readAsDataUri("favicon.ico", "image/x-icon", DEFAULT_ICON_DATA_URI);
+  const favicon32 = await readAsDataUri("favicon-32x32.png", "image/png", DEFAULT_ICON_DATA_URI);
+  const favicon16 = await readAsDataUri("favicon-16x16.png", "image/png", DEFAULT_ICON_DATA_URI);
+  const appleTouch = await readAsDataUri("apple-touch-icon.png", "image/png", DEFAULT_ICON_DATA_URI);
+  const ogImage = await readAsDataUri("og_image.jpeg", "image/jpeg", DEFAULT_ICON_DATA_URI);
+
+  html = html.replace('href="./favicon.ico"', () => `href="${faviconIco}"`);
+  html = html.replace('href="./favicon-32x32.png"', () => `href="${favicon32}"`);
+  html = html.replace('href="./favicon-16x16.png"', () => `href="${favicon16}"`);
+  html = html.replace('href="./apple-touch-icon.png"', () => `href="${appleTouch}"`);
+  html = html.replace('content="./og_image.jpeg"', () => `content="${ogImage}"`);
+
+  const manifestData = await inlineWebManifest();
+  html = html.replace('href="./site.webmanifest"', () => `href="${manifestData}"`);
+
+  return html;
+}
+
+async function inlineWebManifest() {
+  const raw = await readFileIfExists(join(PUBLIC_DIR, "site.webmanifest"));
+  const appName = await resolveAppName();
+  const fallbackManifest = {
+    name: appName,
+    short_name: appName,
+    icons: [
+      { src: DEFAULT_ICON_DATA_URI, sizes: "32x32", type: "image/png" },
+      { src: DEFAULT_ICON_DATA_URI, sizes: "192x192", type: "image/png" },
+    ],
+    start_url: ".",
+    display: "standalone",
+    background_color: "#0b0f1a",
+    theme_color: "#0b0f1a",
+  };
+
+  let manifest = fallbackManifest as { icons?: Array<{ src?: string }> };
+  if (raw) {
+    try {
+      manifest = JSON.parse(raw.toString("utf8"));
+    } catch {
+      manifest = fallbackManifest;
+    }
+  }
+
+  if (Array.isArray(manifest.icons)) {
+    for (const icon of manifest.icons) {
+      const src = String(icon?.src ?? "");
+      if (!src) continue;
+      if (src.startsWith("data:")) continue;
+      if (src.startsWith("http://") || src.startsWith("https://")) continue;
+      const filename = src.replace(/^\.?\//, "");
+      if (!filename) continue;
+      if (filename.endsWith(".png")) {
+        icon.src = await readAsDataUriSafe(filename, "image/png");
+      } else if (filename.endsWith(".ico")) {
+        icon.src = await readAsDataUriSafe(filename, "image/x-icon");
+      } else if (filename.endsWith(".jpg") || filename.endsWith(".jpeg")) {
+        icon.src = await readAsDataUriSafe(filename, "image/jpeg");
+      }
+    }
+  }
+
+  return dataUri("application/manifest+json", Buffer.from(JSON.stringify(manifest)));
+}
+
+async function readAsDataUriSafe(filename: string, mime: string) {
+  const bytes = await readFileIfExists(join(PUBLIC_DIR, filename));
+  if (!bytes) return DEFAULT_ICON_DATA_URI;
+  return dataUri(mime, bytes);
+}
+
+async function copyDir(srcDir: string, destDir: string) {
+  await mkdir(destDir, { recursive: true });
+  const entries = await readdir(srcDir);
+  for (const name of entries) {
+    const src = join(srcDir, name);
+    const dest = join(destDir, name);
+    const s = await stat(src);
+    if (s.isDirectory()) {
+      await copyDir(src, dest);
+    } else if (s.isFile()) {
+      await copyFile(src, dest);
+    }
+  }
+}
+
+async function dirExists(path: string) {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function main() {
+  await loadDotEnvIfPresent();
+
+  const entryPath = join(SRC_DIR, "main.ts");
+  const build = await Bun.build({
+    entrypoints: [entryPath],
+    target: "browser",
+    format: "iife",
+    minify: true,
+    sourcemap: "none",
+  });
+
+  if (!build.success) {
+    console.error(build.logs);
+    process.exit(1);
+  }
+
+  const bundledJs = await build.outputs[0]!.text();
+  const css = await readFile(join(SRC_DIR, "styles.css"), "utf8");
+  const template = await readFile(join(SRC_DIR, "template.html"), "utf8");
+
+  const appName = escapeHtml(await resolveAppName());
+  const appDescription = escapeHtml(await resolveAppDescription());
+
+  let htmlWithInline = template
+    .replace("__APP_TITLE__", () => appName)
+    .replace("__APP_DESCRIPTION__", () => appDescription)
+    .replace("__INLINE_CSS__", () => css);
+
+  await mkdir(DIST_DIR, { recursive: true });
+
+  const inlineThreshold = Number(readEnv("INLINE_JS_MAX_BYTES", "500000"));
+  const forceExternal = readEnv("FORCE_EXTERNAL_JS", "0").trim() === "1";
+  const jsSize = Buffer.byteLength(bundledJs, "utf8");
+  if (!forceExternal && jsSize <= inlineThreshold) {
+    htmlWithInline = htmlWithInline.replace(
+      "__APP_SCRIPT__",
+      () => `<script>\n${bundledJs}\n</script>`,
+    );
+  } else {
+    await writeFile(join(DIST_DIR, "app.js"), bundledJs, "utf8");
+    htmlWithInline = htmlWithInline.replace("__APP_SCRIPT__", () => `<script src="./app.js"></script>`);
+  }
+
+  const html = await inlinePublicAssets(htmlWithInline);
+
+  await writeFile(join(DIST_DIR, "index.html"), html, "utf8");
+
+  if (await dirExists(PUBLIC_DIR)) {
+    await copyDir(PUBLIC_DIR, DIST_DIR);
+  }
+
+  console.log("Built:", join(DIST_DIR, "index.html"));
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

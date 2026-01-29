@@ -1,0 +1,22 @@
+{
+  "name": "proce-starter",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "bun run src/build.ts",
+    "deploy": "bun run src/deploy.ts",
+    "init": "bun run src/init.ts",
+    "preview": "bun run src/preview.ts"
+  },
+  "dependencies": {
+    "@ar.io/sdk": "^3.23.0",
+    "@aws-sdk/client-s3": "^3.758.0",
+    "@tevm/voltaire": "^0.2.27",
+    "arweave": "^1.15.7",
+    "effect": "^3.19.15",
+    "multiformats": "^13.3.2",
+    "viem": "^2.21.0",
+    "voltaire-effect": "^0.2.27"
+  }
+}
