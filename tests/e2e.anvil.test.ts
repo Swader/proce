@@ -362,7 +362,7 @@ describe("Townsquare end-to-end on Anvil", () => {
       FORCE_EXTERNAL_JS: "0",
     };
 
-    await runCommand("bun", ["run", "build"], { cwd: REPO_ROOT, env: buildEnv });
+    await runCommand("bun", ["run", "build", "web3"], { cwd: REPO_ROOT, env: buildEnv });
     const html = await readFile(join(REPO_ROOT, "dist", "index.html"), "utf8");
     expect(html).toContain(contractAddress);
 

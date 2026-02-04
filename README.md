@@ -14,8 +14,8 @@ Filebase/IPFS, ENS, and Arweave (with optional ArNS). Everything is configured t
 
 ## Requirements
 
-- Bun (no Node, no npm)
-- Foundry (optional, for deploying Townsquare)
+- Bun (no Node, no npm). Install: `curl -fsSL https://bun.sh/install | bash` or https://bun.sh/docs/installation
+- Foundry (optional, for deploying Townsquare). Install: `curl -L https://foundry.paradigm.xyz | bash && foundryup` or https://book.getfoundry.sh/getting-started/installation
 
 ## E2E tests (Anvil)
 
@@ -56,6 +56,14 @@ Fill in `.env`, then:
 
 ```bash
 bun run build web3
+bun run deploy web3
+```
+
+Or set a default and omit the template name:
+
+```bash
+bun run default web3
+bun run build
 bun run deploy
 ```
 

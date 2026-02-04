@@ -8,6 +8,7 @@ import { mnemonicToAccount } from "viem/accounts";
 const REPO_ROOT = join(import.meta.dir, "..");
 const OUT_ARTIFACT = join(REPO_ROOT, "out", "Townsquare.sol", "Townsquare.json");
 const DOTENV_LOCAL = join(REPO_ROOT, ".env.local");
+const DEFAULT_TEMPLATE_PATH = join(REPO_ROOT, ".template.default");
 
 const MNEMONIC = "test test test test test test test test test test test junk";
 const CHAIN_ID = 31337;
@@ -168,6 +169,20 @@ async function loadContractArtifact() {
   return { abi: artifact.abi, bytecode };
 }
 
+async function readDefaultTemplate() {
+  try {
+    const raw = await readFile(DEFAULT_TEMPLATE_PATH, "utf8");
+    const trimmed = raw.trim();
+    return trimmed || null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveDevTemplate() {
+  return (await readDefaultTemplate()) || "web3";
+}
+
 async function writeLocalEnv(opts: { rpcUrl: string; contractAddress: string }) {
   const chainConfig = [
     {
@@ -197,8 +212,8 @@ async function writeLocalEnv(opts: { rpcUrl: string; contractAddress: string }) 
   await writeFile(DOTENV_LOCAL, lines.join("\n"), "utf8");
 }
 
-async function buildFrontend() {
-  await runCommand("bun", ["run", "build", "web3"], { cwd: REPO_ROOT, env: process.env });
+async function buildFrontend(template: string) {
+  await runCommand("bun", ["run", "build", template], { cwd: REPO_ROOT, env: process.env });
 }
 
 async function main() {
@@ -241,13 +256,14 @@ async function main() {
   await writeLocalEnv({ rpcUrl: anvil.url, contractAddress });
   console.log(`Wrote ${DOTENV_LOCAL}.`);
 
-  await buildFrontend();
+  const templateName = await resolveDevTemplate();
+  await buildFrontend(templateName);
   console.log("Frontend built.");
 
   console.log("\nManual flow:");
   console.log(`- Anvil: ${anvil.url}`);
   console.log(`- Contract: ${contractAddress}`);
-  console.log(`- Preview: bun run preview web3`);
+  console.log(`- Preview: bun run preview ${templateName}`);
   console.log("Press Ctrl+C to stop Anvil.");
 
   const stop = () => {

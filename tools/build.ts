@@ -5,7 +5,6 @@ const SRC_DIR = import.meta.dir;
 const REPO_ROOT = join(SRC_DIR, "..");
 const TEMPLATES_DIR = join(REPO_ROOT, "templates");
 const DIST_DIR = join(REPO_ROOT, "dist");
-const DIST_META = join(DIST_DIR, ".build.json");
 const DOTENV_PATH = join(REPO_ROOT, ".env");
 const DOTENV_LOCAL_PATH = join(REPO_ROOT, ".env.local");
 const ROOT_PACKAGE_JSON = join(REPO_ROOT, "package.json");
@@ -384,7 +383,6 @@ async function main() {
   const html = await inlinePublicAssets(htmlWithInline, templatePublic, rawAppName);
 
   await writeFile(join(DIST_DIR, "index.html"), html, "utf8");
-  await writeFile(DIST_META, JSON.stringify({ template: templateName, builtAt: new Date().toISOString() }), "utf8");
 
   if (await dirExists(templatePublic)) {
     await copyDir(templatePublic, DIST_DIR);
