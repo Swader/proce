@@ -2,6 +2,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { domainToASCII } from "node:url";
 import { S3Client, PutObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { ANT, ARIO, ArweaveSigner } from "@ar.io/sdk";
 import { CID } from "multiformats/cid";
@@ -97,6 +98,26 @@ const ADDR_RESOLVER_ABI = [
     stateMutability: "view",
     inputs: [{ name: "node", type: "bytes32" }],
     outputs: [{ name: "addr", type: "address" }],
+  },
+] as const;
+
+const NAMEWRAPPER_ABI = [
+  {
+    type: "function",
+    name: "ownerOf",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [{ name: "owner", type: "address" }],
+  },
+  {
+    type: "function",
+    name: "setResolver",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "node", type: "bytes32" },
+      { name: "resolver", type: "address" },
+    ],
+    outputs: [],
   },
 ] as const;
 
@@ -363,10 +384,24 @@ function bytes32Hex(buf: Buffer) {
   return ("0x" + buf.toString("hex")) as `0x${string}`;
 }
 
-function ensNamehash(name: string): `0x${string}` {
+function normalizeEnsName(raw: string) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  const ascii = domainToASCII(trimmed);
+  if (!ascii) {
+    throw new Error(
+      `ENS name normalization failed for "${raw}". ` +
+        `Ensure the name is valid IDNA/UTS-46 or use an ASCII-compatible name.`,
+    );
+  }
+  return ascii;
+}
+
+function ensNamehash(name: string, alreadyNormalized = false): `0x${string}` {
   const te = new TextEncoder();
   let node = Buffer.alloc(32, 0);
-  const labels = String(name || "")
+  const normalized = alreadyNormalized ? name : normalizeEnsName(name);
+  const labels = String(normalized || "")
     .split(".")
     .map((s) => s.trim())
     .filter(Boolean)
@@ -402,6 +437,48 @@ async function readResolverContenthash(
       abi: RESOLVER_ABI,
       functionName: "contenthash",
       args: [node],
+    })) as `0x${string}`;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveNameWrapperAddress(publicClient: ReturnType<typeof createPublicClient>) {
+  const fromEnv = (process.env.ENS_NAMEWRAPPER_ADDRESS || process.env.NAMEWRAPPER_ADDRESS || "").trim();
+  if (fromEnv) return fromEnv as `0x${string}`;
+  try {
+    const node = ensNamehash("namewrapper.eth");
+    const resolver = await publicClient.readContract({
+      address: ENS_REGISTRY,
+      abi: ENS_REGISTRY_ABI,
+      functionName: "resolver",
+      args: [node],
+    });
+    if (!resolver || resolver.toLowerCase() === ZERO_ADDR) return null;
+    const addr = await publicClient.readContract({
+      address: resolver,
+      abi: ADDR_RESOLVER_ABI,
+      functionName: "addr",
+      args: [node],
+    });
+    if (!addr || addr.toLowerCase() === ZERO_ADDR) return null;
+    return addr as `0x${string}`;
+  } catch {
+    return null;
+  }
+}
+
+async function readNameWrapperOwner(
+  publicClient: ReturnType<typeof createPublicClient>,
+  wrapper: `0x${string}`,
+  node: `0x${string}`,
+) {
+  try {
+    return (await publicClient.readContract({
+      address: wrapper,
+      abi: NAMEWRAPPER_ABI,
+      functionName: "ownerOf",
+      args: [BigInt(node)],
     })) as `0x${string}`;
   } catch {
     return null;
@@ -750,7 +827,8 @@ async function updateEnsContenthash(opts: {
 
   await maybeFundOnAnvil(publicClient, account.address);
 
-  const node = ensNamehash(opts.name);
+  const normalizedName = normalizeEnsName(opts.name);
+  const node = ensNamehash(normalizedName, true);
   const chainId = await publicClient.getChainId();
   const registryOwner = await publicClient.readContract({
     address: ENS_REGISTRY,
@@ -764,20 +842,65 @@ async function updateEnsContenthash(opts: {
     functionName: "resolver",
     args: [node],
   });
+  const nameWrapper = await resolveNameWrapperAddress(publicClient);
+  const registryOwnerLower = registryOwner.toLowerCase();
+  const accountLower = account.address.toLowerCase();
+  const wrapperLower = nameWrapper ? nameWrapper.toLowerCase() : null;
+  const isWrapped = Boolean(nameWrapper && wrapperLower && registryOwnerLower === wrapperLower);
+  const wrappedOwner =
+    isWrapped && nameWrapper ? await readNameWrapperOwner(publicClient, nameWrapper, node) : null;
 
   console.log(`ENS debug:`);
   console.log(`- RPC:      ${rpcUrl}`);
   console.log(`- Chain ID:  ${chainId}`);
   console.log(`- Name:      ${opts.name}`);
+  if (normalizedName !== opts.name.trim()) {
+    console.log(`- Normalized:${normalizedName}`);
+  }
   console.log(`- Node:      ${node}`);
   console.log(`- Sender:    ${account.address}`);
   console.log(`- ENS owner: ${registryOwner}`);
   console.log(`- Resolver:  ${resolver}`);
+  if (nameWrapper) {
+    console.log(`- Wrapper:   ${nameWrapper}`);
+  }
+  if (wrappedOwner) {
+    console.log(`- Wrapped owner: ${wrappedOwner}`);
+  }
 
-  if (registryOwner.toLowerCase() !== account.address.toLowerCase()) {
+  if (isWrapped) {
+    if (!wrappedOwner) {
+      throw new Error(
+        `ENS name "${opts.name}" appears to be wrapped (registry owner is NameWrapper).\n` +
+          `Could not resolve the wrapped owner. Make sure namewrapper.eth resolves on your ENS RPC, or set ENS_NAMEWRAPPER_ADDRESS.\n` +
+          `Registry owner: ${registryOwner}`,
+      );
+    }
+    if (wrappedOwner.toLowerCase() !== accountLower) {
+      throw new Error(
+        `ENS name "${opts.name}" is wrapped. Registry owner is NameWrapper, but the wrapped owner is ${wrappedOwner}.\n` +
+          `Use the wallet that owns the wrapped name, or transfer/unwrap it before deploying.`,
+      );
+    }
+  } else if (registryOwnerLower !== accountLower) {
+    let ownerIsContract = false;
+    try {
+      const code = await publicClient.getBytecode({ address: registryOwner as `0x${string}` });
+      ownerIsContract = Boolean(code && code !== "0x");
+    } catch {
+      ownerIsContract = false;
+    }
+    if (ownerIsContract) {
+      throw new Error(
+        `ENS registry owner for "${opts.name}" is a contract (${registryOwner}), not your wallet.\n` +
+          `If the name is wrapped, set ENS_NAMEWRAPPER_ADDRESS or use the wrapped owner wallet.\n` +
+          `Otherwise, update records through the managing contract.`,
+      );
+    }
     throw new Error(
-      `PRIVATE_KEY address (${account.address}) is not the ENS owner for ${opts.name}.\n` +
-        `ENS registry owner is ${registryOwner} (node ${node}).`,
+      `PRIVATE_KEY address (${account.address}) is not the ENS registry owner for ${opts.name}.\n` +
+        `ENS registry owner is ${registryOwner} (node ${node}).\n` +
+        `If the name is wrapped, set ENS_NAMEWRAPPER_ADDRESS or use the wallet that owns the wrapped name.`,
     );
   }
 
@@ -792,8 +915,8 @@ async function updateEnsContenthash(opts: {
     targetResolver = await getCanonicalPublicResolver(publicClient);
     console.log(`Resolver not set; setting resolver to canonical PublicResolver: ${targetResolver}`);
     const setTx = await walletClient.writeContract({
-      address: ENS_REGISTRY,
-      abi: ENS_REGISTRY_ABI,
+      address: isWrapped && nameWrapper ? nameWrapper : ENS_REGISTRY,
+      abi: isWrapped && nameWrapper ? NAMEWRAPPER_ABI : ENS_REGISTRY_ABI,
       functionName: "setResolver",
       args: [node, targetResolver],
     });
@@ -838,8 +961,8 @@ async function updateEnsContenthash(opts: {
       console.log(`- New resolver: ${publicResolver}`);
 
       const setTx = await walletClient.writeContract({
-        address: ENS_REGISTRY,
-        abi: ENS_REGISTRY_ABI,
+        address: isWrapped && nameWrapper ? nameWrapper : ENS_REGISTRY,
+        abi: isWrapped && nameWrapper ? NAMEWRAPPER_ABI : ENS_REGISTRY_ABI,
         functionName: "setResolver",
         args: [node, publicResolver],
       });

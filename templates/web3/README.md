@@ -123,6 +123,9 @@ choose to deploy.
 - `APP_CHAINS_JSON` (used to resolve the ENS RPC via `ENS_CHAIN_ID`)
 - `ENS_CHAIN_ID` (defaults to `1`)
 - `ENS_RPC_URL` (optional override)
+- `ENS_NAMEWRAPPER_ADDRESS` (optional override for wrapped names)
+
+Wrapped names are supported. ENS names are normalized with IDNA/UTS-46 before hashing.
 
 Optional flags:
 

@@ -14,8 +14,8 @@ Filebase/IPFS, ENS, and Arweave (with optional ArNS). Everything is configured t
 
 ## Requirements
 
-- Bun (no Node, no npm). Install: `curl -fsSL https://bun.sh/install | bash` or https://bun.sh/docs/installation
-- Foundry (optional, for deploying Townsquare). Install: `curl -L https://foundry.paradigm.xyz | bash && foundryup` or https://book.getfoundry.sh/getting-started/installation
+- Bun (no Node, no npm). Install: `curl -fsSL https://bun.sh/install | bash` or [bun.sh/docs/installation](https://bun.sh/docs/installation)
+- Foundry (optional, for deploying Townsquare). Install: `curl -L https://foundry.paradigm.xyz | bash && foundryup` or [book.getfoundry.sh/getting-started/installation](https://book.getfoundry.sh/getting-started/installation)
 
 ## E2E tests (Anvil)
 
@@ -194,6 +194,9 @@ choose to deploy.
 - `APP_CHAINS_JSON` (used to resolve the ENS RPC via `ENS_CHAIN_ID`)
 - `ENS_CHAIN_ID` (defaults to `1`)
 - `ENS_RPC_URL` (optional override)
+- `ENS_NAMEWRAPPER_ADDRESS` (optional override for wrapped names)
+
+Wrapped names are supported. ENS names are normalized with IDNA/UTS-46 before hashing.
 
 Optional flags:
 
