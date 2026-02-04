@@ -168,17 +168,15 @@ bun run deploy -- --no-resolver-switch
 .
 ├── contracts/
 ├── src/
-│   ├── build.ts
 │   ├── config.ts
 │   ├── crypto.ts
-│   ├── deploy.ts
 │   ├── main.ts
-│   ├── preview.ts
 │   ├── styles.css
 │   ├── townsquareAbi.ts
 │   ├── template.html
 │   └── types.d.ts
 ├── public/
+├── tools/
 ├── dist/
 ├── .env.example
 └── .gitignore

@@ -234,6 +234,7 @@ For template builds, edit:
 - `templates/<template>/src/styles.css`: styles
 - `templates/<template>/src/template.html`: document shell + metadata placeholders
 - `templates/<template>/public/`: optional static assets (copied to `dist/`)
+- Shared build/deploy tooling lives in `tools/`
 
 ## Project layout
 

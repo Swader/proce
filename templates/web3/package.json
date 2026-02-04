@@ -4,11 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "bun run src/build.ts",
-    "dev": "bun run src/dev.ts",
-    "deploy": "bun run src/deploy.ts",
-    "preview": "bun run src/preview.ts",
-    "preview:web3": "bun run src/preview.ts"
+    "build": "bun run ../../tools/build.ts web3",
+    "dev": "bun run ../../tools/dev.ts",
+    "deploy": "bun run ../../tools/deploy.ts web3",
+    "preview": "bun run ../../tools/preview.ts web3",
+    "preview:web3": "bun run ../../tools/preview.ts web3"
   },
   "dependencies": {
     "@ar.io/sdk": "^3.23.0",

@@ -4,10 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "bun run src/build.ts",
-    "deploy": "bun run src/deploy.ts",
-    "preview": "bun run src/preview.ts",
-    "preview:page": "bun run src/preview.ts"
+    "build": "bun run ../../tools/build.ts page",
+    "deploy": "bun run ../../tools/deploy.ts page",
+    "preview": "bun run ../../tools/preview.ts page",
+    "preview:page": "bun run ../../tools/preview.ts page"
   },
   "dependencies": {
     "@ar.io/sdk": "^3.23.0",
