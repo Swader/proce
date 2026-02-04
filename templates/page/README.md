@@ -16,6 +16,8 @@ Preview locally:
 bun run preview
 ```
 
+In the root starter repo, use `bun run build page` and `bun run preview page` to target this template.
+
 ## Deploy
 
 ```bash

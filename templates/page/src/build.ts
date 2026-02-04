@@ -6,6 +6,7 @@ const REPO_ROOT = join(SRC_DIR, "..");
 const DIST_DIR = join(REPO_ROOT, "dist");
 const PUBLIC_DIR = join(REPO_ROOT, "public");
 const DOTENV_PATH = join(REPO_ROOT, ".env");
+const DOTENV_LOCAL_PATH = join(REPO_ROOT, ".env.local");
 
 const DEFAULT_ICON_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAp7B8V4AAAAASUVORK5CYII=";
@@ -44,24 +45,31 @@ async function readFileIfExists(path: string) {
   }
 }
 
-async function loadDotEnvIfPresent() {
+async function loadDotEnvFile(path: string, existing: Set<string>) {
   try {
-    const raw = await readFile(DOTENV_PATH, "utf8");
+    const raw = await readFile(path, "utf8");
     for (const line of raw.split(/\r?\n/g)) {
       const t = line.trim();
       if (!t || t.startsWith("#")) continue;
       const eq = t.indexOf("=");
       if (eq === -1) continue;
       const k = t.slice(0, eq).trim();
+      if (existing.has(k)) continue;
       let v = t.slice(eq + 1).trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
         v = v.slice(1, -1);
       }
-      if (process.env[k] === undefined) process.env[k] = v;
+      process.env[k] = v;
     }
   } catch {
-    // Optional: users may already have loaded .env into their shell.
+    // Optional: users may already have loaded env vars into their shell.
   }
+}
+
+async function loadDotEnvIfPresent() {
+  const existing = new Set(Object.keys(process.env));
+  await loadDotEnvFile(DOTENV_PATH, existing);
+  await loadDotEnvFile(DOTENV_LOCAL_PATH, existing);
 }
 
 function readEnv(key: string, fallback = "") {
@@ -206,8 +214,8 @@ async function main() {
   const appDescription = escapeHtml(await resolveAppDescription());
 
   let htmlWithInline = template
-    .replace("__APP_TITLE__", () => appName)
-    .replace("__APP_DESCRIPTION__", () => appDescription)
+    .replaceAll("__APP_TITLE__", appName)
+    .replaceAll("__APP_DESCRIPTION__", appDescription)
     .replace("__INLINE_CSS__", () => css);
 
   await mkdir(DIST_DIR, { recursive: true });

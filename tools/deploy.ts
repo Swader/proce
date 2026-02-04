@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -11,10 +11,13 @@ import Arweave from "arweave";
 
 const SRC_DIR = import.meta.dir;
 const REPO_ROOT = join(SRC_DIR, "..");
+const TEMPLATES_DIR = join(REPO_ROOT, "templates");
 const DOTENV_PATH = join(REPO_ROOT, ".env");
+const DOTENV_LOCAL_PATH = join(REPO_ROOT, ".env.local");
 const DIST_INDEX = join(REPO_ROOT, "dist", "index.html");
 const DIST_APP_JS = join(REPO_ROOT, "dist", "app.js");
 const PACKAGE_JSON = join(REPO_ROOT, "package.json");
+const DEFAULT_TEMPLATE_PATH = join(REPO_ROOT, ".template.default");
 
 const ENS_REGISTRY = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e" as const;
 const ZERO_ADDR = "0x0000000000000000000000000000000000000000" as const;
@@ -32,6 +35,12 @@ type ArnsUpdateResult = {
   undername: string;
   skipped: boolean;
   transactionId?: string;
+};
+
+type ChainConfig = {
+  id: number;
+  name?: string;
+  rpcUrl?: string;
 };
 
 const ENS_REGISTRY_ABI = [
@@ -108,24 +117,80 @@ function parseArgs(argv: string[]) {
   return out;
 }
 
-async function loadDotEnvIfPresent() {
+function resolveTemplateArg(argv: string[]) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg) continue;
+    if (arg.startsWith("--template=")) return arg.split("=").slice(1).join("=");
+    if (arg === "--template") return argv[i + 1];
+    if (arg === "--cid" || arg === "--name") {
+      i++;
+      continue;
+    }
+    if (arg.startsWith("--")) continue;
+    return arg;
+  }
+  return null;
+}
+
+function normalizeTemplateName(value?: string) {
+  if (!value) return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+async function loadDotEnvFile(path: string, existing: Set<string>) {
   try {
-    const raw = await readFile(DOTENV_PATH, "utf8");
+    const raw = await readFile(path, "utf8");
     for (const line of raw.split(/\r?\n/g)) {
       const t = line.trim();
       if (!t || t.startsWith("#")) continue;
       const eq = t.indexOf("=");
       if (eq === -1) continue;
       const k = t.slice(0, eq).trim();
+      if (existing.has(k)) continue;
       let v = t.slice(eq + 1).trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
         v = v.slice(1, -1);
       }
-      if (process.env[k] === undefined) process.env[k] = v;
+      process.env[k] = v;
     }
   } catch {
-    // Optional: users may have already loaded .env into their shell.
+    // Optional: users may have already loaded env vars into their shell.
   }
+}
+
+async function loadDotEnvIfPresent() {
+  const existing = new Set(Object.keys(process.env));
+  await loadDotEnvFile(DOTENV_PATH, existing);
+  await loadDotEnvFile(DOTENV_LOCAL_PATH, existing);
+}
+
+async function listTemplateFolders() {
+  try {
+    const entries = await readdir(TEMPLATES_DIR, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+async function readDefaultTemplate() {
+  try {
+    const raw = await readFile(DEFAULT_TEMPLATE_PATH, "utf8");
+    const trimmed = raw.trim();
+    return trimmed || null;
+  } catch {
+    return null;
+  }
+}
+
+function matchTemplateName(requested: string, available: string[]) {
+  if (!requested) return null;
+  const direct = available.find((name) => name === requested);
+  if (direct) return direct;
+  const lower = requested.toLowerCase();
+  return available.find((name) => name.toLowerCase() === lower) || null;
 }
 
 function requiredEnv(key: string) {
@@ -142,6 +207,31 @@ function firstEnv(keys: string[]) {
   return null;
 }
 
+function parseJsonEnv<T>(key: string) {
+  const raw = process.env[key];
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function resolveEnsRpcUrl() {
+  if (process.env.ENS_RPC_URL) return process.env.ENS_RPC_URL;
+  const chains =
+    parseJsonEnv<ChainConfig[]>("APP_CHAINS_JSON") ||
+    parseJsonEnv<ChainConfig[]>("APP_CHAINS") ||
+    [];
+  const targetChainId = Number(process.env.ENS_CHAIN_ID || "1");
+  const matched = Array.isArray(chains)
+    ? chains.find((chain) => Number(chain.id) === targetChainId) || chains.find((chain) => Number(chain.id) === 1)
+    : null;
+  if (matched?.rpcUrl) return matched.rpcUrl;
+  if (process.env.ETH_RPC_URL) return process.env.ETH_RPC_URL;
+  return "https://eth.llamarpc.com";
+}
+
 async function readPackageJson() {
   try {
     const raw = await readFile(PACKAGE_JSON, "utf8");
@@ -149,6 +239,28 @@ async function readPackageJson() {
   } catch {
     return null;
   }
+}
+
+async function resolveTemplateName(templateArg?: string | null) {
+  const available = await listTemplateFolders();
+  if (available.length === 0) {
+    throw new Error("No templates found. Add a folder under templates/ and try again.");
+  }
+  const normalized = normalizeTemplateName(templateArg || undefined);
+  const defaultTemplate = normalized ? null : await readDefaultTemplate();
+  const requested = normalized ?? defaultTemplate;
+  if (!requested) {
+    throw new Error(
+      `No template specified. Available templates: ${available.join(", ")}.\n` +
+        `Set a default with: bun run default <template>`,
+    );
+  }
+  const matched = matchTemplateName(requested, available);
+  if (!matched) {
+    const note = defaultTemplate && !normalized ? ` Default "${defaultTemplate}" not found.` : "";
+    throw new Error(`Template not found: ${requested}.${note} Available templates: ${available.join(", ")}.`);
+  }
+  return matched;
 }
 
 function normalizeTag(raw: string) {
@@ -307,8 +419,10 @@ async function run(cmd: string, args: string[], cwd: string) {
   });
 }
 
-async function buildFrontend() {
-  await run("bun", ["run", "build"], REPO_ROOT);
+async function buildFrontend(template?: string | null) {
+  const args = ["run", "build"];
+  if (template) args.push(template);
+  await run("bun", args, REPO_ROOT);
 }
 
 async function assertSingleFileBuild() {
@@ -628,7 +742,7 @@ async function updateEnsContenthash(opts: {
   autoSwitchResolver?: boolean;
 }): Promise<EnsUpdateResult> {
   const privateKey = requiredEnv("PRIVATE_KEY");
-  const rpcUrl = process.env.ETH_RPC_URL || "https://eth.llamarpc.com";
+  const rpcUrl = resolveEnsRpcUrl();
 
   const account = privateKeyToAccount(privateKey as `0x${string}`);
   const publicClient = createPublicClient({ transport: http(rpcUrl) });
@@ -746,7 +860,10 @@ async function main() {
   await loadDotEnvIfPresent();
   const meta = await resolveAppMeta();
 
-  const args = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = parseArgs(argv);
+  const templateArg = resolveTemplateArg(argv);
+  const templateName = await resolveTemplateName(templateArg);
   const name = String(args.name || process.env.ENS_NAME || "").trim();
   const dryRun = Boolean(args["dry-run"] || process.env.DRY_RUN === "1");
   const skipEns = Boolean(args["skip-ens"] || process.env.SKIP_ENS === "1");
@@ -755,7 +872,7 @@ async function main() {
 
   console.log(`App: ${meta.appName} (${meta.appTag}@${meta.appVersion})`);
   console.log(`Building frontend…`);
-  await buildFrontend();
+  await buildFrontend(templateName);
   await assertSingleFileBuild();
 
   let cid = "";

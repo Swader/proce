@@ -61,8 +61,6 @@ contract Townsquare {
             require(to != address(0), "Recipient required");
             require(bytes(encryptionKeys[msg.sender]).length > 0, "Sender key required");
             require(bytes(encryptionKeys[to]).length > 0, "Recipient key required");
-        } else {
-            to = address(0);
         }
 
         postCount += 1;

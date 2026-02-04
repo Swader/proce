@@ -1,4 +1,5 @@
-const STORAGE_KEY = "townsquare-keypair";
+const LEGACY_STORAGE_KEY = "townsquare-keypair";
+const STORAGE_PREFIX = "townsquare-keypair:";
 
 export type StoredKeyPair = {
   publicJwk: JsonWebKey;
@@ -37,8 +38,12 @@ function fromBase64(input: string) {
   return out;
 }
 
-export function loadLocalKeyPair(): StoredKeyPair | null {
-  const raw = localStorage.getItem(STORAGE_KEY);
+function storageKey(address?: string) {
+  const suffix = address ? address.toLowerCase() : "local";
+  return `${STORAGE_PREFIX}${suffix}`;
+}
+
+function parseStored(raw: string | null): StoredKeyPair | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as StoredKeyPair;
@@ -49,8 +54,19 @@ export function loadLocalKeyPair(): StoredKeyPair | null {
   }
 }
 
-export function saveLocalKeyPair(pair: StoredKeyPair) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(pair));
+export function loadLocalKeyPair(address?: string): StoredKeyPair | null {
+  const primary = parseStored(localStorage.getItem(storageKey(address)));
+  if (primary) return primary;
+  const legacy = parseStored(localStorage.getItem(LEGACY_STORAGE_KEY));
+  if (legacy) {
+    localStorage.setItem(storageKey(address), JSON.stringify(legacy));
+    return legacy;
+  }
+  return null;
+}
+
+export function saveLocalKeyPair(pair: StoredKeyPair, address?: string) {
+  localStorage.setItem(storageKey(address), JSON.stringify(pair));
 }
 
 export async function generateKeyPair(): Promise<StoredKeyPair> {

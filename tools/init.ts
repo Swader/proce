@@ -87,10 +87,10 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help || !opts.template) {
     console.log(`Usage:
-  bun run init -- --template page|web3 --dest ./my-app [--force]
+  bun run init -- --template <folder> --dest ./my-app [--force]
 
 Options:
-  --template   Template to use ("page" or "web3")
+  --template   Template folder under templates/
   --dest       Output directory (default: current directory)
   --force      Overwrite files in a non-empty directory
 `);

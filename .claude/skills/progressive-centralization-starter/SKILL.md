@@ -15,15 +15,17 @@ description: Bootstrap Bun-based single-file frontends with Filebase/IPFS, ENS, 
 1. `bun install`
 2. `cp .env.example .env`
 3. Fill `.env`
-4. `bun run build`
-5. `bun run deploy`
-6. `bun run preview` (optional)
+4. `bun run default <template>` (optional)
+5. `bun run build <template>` (or `bun run build` if default set)
+6. `bun run deploy <template>` (or `bun run deploy` if default set)
+7. `bun run preview <template>` (optional)
+8. `bun run dev` (local Anvil + deploy + build)
 
 ## Configuration essentials
 
 - Townsquare app: `APP_CHAINS_JSON`, `APP_DEFAULT_CHAIN_ID`, `TOWNSQUARE_ADDRESSES_JSON`
 - Filebase IPFS: `FILEBASE_BUCKET`, `FILEBASE_ROOT_KEY`, `FILEBASE_ROOT_SECRET`
-- ENS: `ENS_NAME`, `PRIVATE_KEY`, `ETH_RPC_URL`
+- ENS: `ENS_NAME`, `PRIVATE_KEY`, `APP_CHAINS_JSON`, `ENS_CHAIN_ID` (or `ENS_RPC_URL`)
 - Optional Arweave/ArNS: `ARWEAVE_KEY` / `ARWEAVE_KEYFILE`, `ARNS_NAME` or `ARNS_PROCESS_ID`
 
 ## Deploy flags
@@ -36,10 +38,10 @@ description: Bootstrap Bun-based single-file frontends with Filebase/IPFS, ENS, 
 
 ## Customize the frontend
 
-- `src/main.ts`: UI logic
-- `src/styles.css`: styles
-- `src/template.html`: metadata + placeholders
-- `public/`: optional static assets copied into `dist/`
+- `templates/<template>/src/main.ts`: UI logic
+- `templates/<template>/src/styles.css`: styles
+- `templates/<template>/src/template.html`: metadata + placeholders
+- `templates/<template>/public/`: optional static assets copied into `dist/`
 - `contracts/Townsquare.sol`: on-chain template contract
 
 ## Guardrails

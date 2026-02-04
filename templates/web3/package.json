@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "bun run src/build.ts",
+    "dev": "bun run src/dev.ts",
     "deploy": "bun run src/deploy.ts",
-    "preview": "bun run src/preview.ts"
+    "preview": "bun run src/preview.ts",
+    "preview:web3": "bun run src/preview.ts"
   },
   "dependencies": {
     "@ar.io/sdk": "^3.23.0",

@@ -6,6 +6,7 @@ const REPO_ROOT = join(SRC_DIR, "..");
 const DIST_DIR = join(REPO_ROOT, "dist");
 const PUBLIC_DIR = join(REPO_ROOT, "public");
 const DOTENV_PATH = join(REPO_ROOT, ".env");
+const DOTENV_LOCAL_PATH = join(REPO_ROOT, ".env.local");
 const PACKAGE_JSON = join(REPO_ROOT, "package.json");
 
 const DEFAULT_ICON_BASE64 =
@@ -62,24 +63,31 @@ async function readFileIfExists(path: string) {
   }
 }
 
-async function loadDotEnvIfPresent() {
+async function loadDotEnvFile(path: string, existing: Set<string>) {
   try {
-    const raw = await readFile(DOTENV_PATH, "utf8");
+    const raw = await readFile(path, "utf8");
     for (const line of raw.split(/\r?\n/g)) {
       const t = line.trim();
       if (!t || t.startsWith("#")) continue;
       const eq = t.indexOf("=");
       if (eq === -1) continue;
       const k = t.slice(0, eq).trim();
+      if (existing.has(k)) continue;
       let v = t.slice(eq + 1).trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
         v = v.slice(1, -1);
       }
-      if (process.env[k] === undefined) process.env[k] = v;
+      process.env[k] = v;
     }
   } catch {
-    // Optional: users may already have loaded .env into their shell.
+    // Optional: users may already have loaded env vars into their shell.
   }
+}
+
+async function loadDotEnvIfPresent() {
+  const existing = new Set(Object.keys(process.env));
+  await loadDotEnvFile(DOTENV_PATH, existing);
+  await loadDotEnvFile(DOTENV_LOCAL_PATH, existing);
 }
 
 async function resolveAppName() {
@@ -248,7 +256,7 @@ async function main() {
   const build = await Bun.build({
     entrypoints: [entryPath],
     target: "browser",
-    format: "iife",
+    format: "esm",
     minify: true,
     sourcemap: "none",
   });
@@ -268,9 +276,9 @@ async function main() {
   const appConfigJson = JSON.stringify(appConfig).replace(/</g, "\\u003c");
 
   let htmlWithInline = template
-    .replace("__APP_TITLE__", () => appName)
-    .replace("__APP_DESCRIPTION__", () => appDescription)
-    .replace("__APP_CONFIG__", () => appConfigJson)
+    .replaceAll("__APP_TITLE__", appName)
+    .replaceAll("__APP_DESCRIPTION__", appDescription)
+    .replace("__APP_CONFIG_JSON__", () => appConfigJson)
     .replace("__INLINE_CSS__", () => css);
 
   await mkdir(DIST_DIR, { recursive: true });
@@ -281,11 +289,14 @@ async function main() {
   if (!forceExternal && jsSize <= inlineThreshold) {
     htmlWithInline = htmlWithInline.replace(
       "__APP_SCRIPT__",
-      () => `<script>\n${bundledJs}\n</script>`,
+      () => `<script type="module">\n${bundledJs}\n</script>`,
     );
   } else {
     await writeFile(join(DIST_DIR, "app.js"), bundledJs, "utf8");
-    htmlWithInline = htmlWithInline.replace("__APP_SCRIPT__", () => `<script src="./app.js"></script>`);
+    htmlWithInline = htmlWithInline.replace(
+      "__APP_SCRIPT__",
+      () => `<script type="module" src="./app.js"></script>`,
+    );
   }
 
   const html = await inlinePublicAssets(htmlWithInline);

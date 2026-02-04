@@ -26,6 +26,9 @@ node_modules/
 # Build output
 dist/
 coverage/
+out/
+cache/
+.foundry/
 
 # Logs
 *.log

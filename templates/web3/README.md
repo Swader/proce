@@ -9,7 +9,6 @@ Filebase/IPFS, ENS, and Arweave (with optional ArNS). Everything is configured t
 - One-command deploy flow: Filebase IPFS pin -> optional Arweave upload -> optional ArNS update -> ENS contenthash update.
 - `.env`-driven configuration and a security-first `.gitignore`.
 - Townsquare web3 template with on-chain posts, comments, votes, and encryption keys.
-- Cursor + Claude Skills so LLMs can apply the workflow automatically.
 
 ## Requirements
 
@@ -36,6 +35,21 @@ Preview locally:
 bun run preview
 ```
 
+From the root starter repo, use `bun run preview web3` to target this template.
+
+## Local dev (Anvil)
+
+This command starts Anvil, deploys Townsquare, writes `.env.local`, and builds the frontend.
+
+```bash
+bun run dev
+```
+
+Optional:
+
+- `ANVIL_PORT=8545 bun run dev` to choose the port.
+- Stop with Ctrl+C; Anvil will shut down.
+
 ## Townsquare template
 
 This starter ships a Voltaire + Effect powered web3 template called **Townsquare**.
@@ -58,7 +72,8 @@ Set these in `.env`:
 - `APP_CHAINS_JSON`: chain list + RPCs + explorers.
 - `APP_DEFAULT_CHAIN_ID`: default chain id.
 - `TOWNSQUARE_ADDRESSES_JSON`: deployed contract address per chain.
-- `ENS_RPC_URL`: mainnet RPC for ENS reverse lookup.
+- `ENS_CHAIN_ID`: which chain to use for ENS (defaults to `1`).
+- `ENS_RPC_URL`: optional override for the ENS RPC (otherwise pulled from `APP_CHAINS_JSON`).
 
 Example:
 
@@ -66,7 +81,7 @@ Example:
 APP_DEFAULT_CHAIN_ID=1
 APP_CHAINS_JSON='[{"id":1,"name":"Ethereum","rpcUrl":"https://eth.llamarpc.com","explorerUrl":"https://etherscan.io","nativeCurrency":{"name":"Ether","symbol":"ETH","decimals":18}}]'
 TOWNSQUARE_ADDRESSES_JSON='{"1":"0xYOUR_CONTRACT"}'
-ENS_RPC_URL="https://eth.llamarpc.com"
+ENS_CHAIN_ID=1
 ```
 
 ### Encryption keys
@@ -105,7 +120,9 @@ choose to deploy.
 
 - `ENS_NAME`
 - `PRIVATE_KEY`
-- `ETH_RPC_URL`
+- `APP_CHAINS_JSON` (used to resolve the ENS RPC via `ENS_CHAIN_ID`)
+- `ENS_CHAIN_ID` (defaults to `1`)
+- `ENS_RPC_URL` (optional override)
 
 Optional flags:
 
@@ -144,7 +161,7 @@ bun run deploy -- --no-resolver-switch
 
 ## Project layout
 
-```
+```text
 .
 ├── contracts/
 ├── src/
@@ -164,22 +181,8 @@ bun run deploy -- --no-resolver-switch
 └── .gitignore
 ```
 
-## Skills (Cursor + Claude)
-
-This repo ships a project skill in:
-
-- `.cursor/skills/progressive-centralization-starter/`
-- `.claude/skills/progressive-centralization-starter/`
-
-Use it when you want an LLM to bootstrap or deploy a new progressive centralization frontend.
-
 ## Security notes
 
 - Keep `.env` out of version control (already covered by `.gitignore`).
 - Prefer `ARWEAVE_KEYFILE` over inlining JSON in `.env`.
 - Encryption private keys are stored in the browser's local storage; treat them as sensitive.
-
-## References
-
-- https://platform.claude.com/docs/en/agents-and-tools/agent-skills/quickstart
-- https://cursor.com/docs/context/skills

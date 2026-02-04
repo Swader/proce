@@ -6,7 +6,8 @@
   "scripts": {
     "build": "bun run src/build.ts",
     "deploy": "bun run src/deploy.ts",
-    "preview": "bun run src/preview.ts"
+    "preview": "bun run src/preview.ts",
+    "preview:page": "bun run src/preview.ts"
   },
   "dependencies": {
     "@ar.io/sdk": "^3.23.0",

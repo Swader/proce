@@ -12,6 +12,7 @@ import Arweave from "arweave";
 const SRC_DIR = import.meta.dir;
 const REPO_ROOT = join(SRC_DIR, "..");
 const DOTENV_PATH = join(REPO_ROOT, ".env");
+const DOTENV_LOCAL_PATH = join(REPO_ROOT, ".env.local");
 const DIST_INDEX = join(REPO_ROOT, "dist", "index.html");
 const DIST_APP_JS = join(REPO_ROOT, "dist", "app.js");
 const PACKAGE_JSON = join(REPO_ROOT, "package.json");
@@ -32,6 +33,12 @@ type ArnsUpdateResult = {
   undername: string;
   skipped: boolean;
   transactionId?: string;
+};
+
+type ChainConfig = {
+  id: number;
+  name?: string;
+  rpcUrl?: string;
 };
 
 const ENS_REGISTRY_ABI = [
@@ -108,24 +115,31 @@ function parseArgs(argv: string[]) {
   return out;
 }
 
-async function loadDotEnvIfPresent() {
+async function loadDotEnvFile(path: string, existing: Set<string>) {
   try {
-    const raw = await readFile(DOTENV_PATH, "utf8");
+    const raw = await readFile(path, "utf8");
     for (const line of raw.split(/\r?\n/g)) {
       const t = line.trim();
       if (!t || t.startsWith("#")) continue;
       const eq = t.indexOf("=");
       if (eq === -1) continue;
       const k = t.slice(0, eq).trim();
+      if (existing.has(k)) continue;
       let v = t.slice(eq + 1).trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
         v = v.slice(1, -1);
       }
-      if (process.env[k] === undefined) process.env[k] = v;
+      process.env[k] = v;
     }
   } catch {
-    // Optional: users may have already loaded .env into their shell.
+    // Optional: users may have already loaded env vars into their shell.
   }
+}
+
+async function loadDotEnvIfPresent() {
+  const existing = new Set(Object.keys(process.env));
+  await loadDotEnvFile(DOTENV_PATH, existing);
+  await loadDotEnvFile(DOTENV_LOCAL_PATH, existing);
 }
 
 function requiredEnv(key: string) {
@@ -140,6 +154,31 @@ function firstEnv(keys: string[]) {
     if (value) return { key, value };
   }
   return null;
+}
+
+function parseJsonEnv<T>(key: string) {
+  const raw = process.env[key];
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function resolveEnsRpcUrl() {
+  if (process.env.ENS_RPC_URL) return process.env.ENS_RPC_URL;
+  const chains =
+    parseJsonEnv<ChainConfig[]>("APP_CHAINS_JSON") ||
+    parseJsonEnv<ChainConfig[]>("APP_CHAINS") ||
+    [];
+  const targetChainId = Number(process.env.ENS_CHAIN_ID || "1");
+  const matched = Array.isArray(chains)
+    ? chains.find((chain) => Number(chain.id) === targetChainId) || chains.find((chain) => Number(chain.id) === 1)
+    : null;
+  if (matched?.rpcUrl) return matched.rpcUrl;
+  if (process.env.ETH_RPC_URL) return process.env.ETH_RPC_URL;
+  return "https://eth.llamarpc.com";
 }
 
 async function readPackageJson() {
@@ -628,7 +667,7 @@ async function updateEnsContenthash(opts: {
   autoSwitchResolver?: boolean;
 }): Promise<EnsUpdateResult> {
   const privateKey = requiredEnv("PRIVATE_KEY");
-  const rpcUrl = process.env.ETH_RPC_URL || "https://eth.llamarpc.com";
+  const rpcUrl = resolveEnsRpcUrl();
 
   const account = privateKeyToAccount(privateKey as `0x${string}`);
   const publicClient = createPublicClient({ transport: http(rpcUrl) });

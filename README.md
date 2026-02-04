@@ -8,14 +8,26 @@ Filebase/IPFS, ENS, and Arweave (with optional ArNS). Everything is configured t
 - Bun-based build pipeline that outputs a portable `dist/index.html`.
 - One-command deploy flow: Filebase IPFS pin -> optional Arweave upload -> optional ArNS update -> ENS contenthash update.
 - `.env`-driven configuration and a security-first `.gitignore`.
-- Two templates: `templates/page` (static) and `templates/web3` (Townsquare).
+- Two templates: `templates/page` (static) and `templates/web3` (Townsquare). Add more under `templates/`.
 - Townsquare web3 template with on-chain posts, comments, votes, and encryption keys.
-- Cursor + Claude Skills so LLMs can apply the workflow automatically.
+- Cursor + Claude + Codex skills in the root repo for LLM workflows.
 
 ## Requirements
 
 - Bun (no Node, no npm)
 - Foundry (optional, for deploying Townsquare)
+
+## E2E tests (Anvil)
+
+These tests spin up a local Anvil chain, deploy the Townsquare contract, run contract
+interactions (posts, comments, votes, encryption keys), then build the frontend.
+
+```bash
+bun run test:e2e
+```
+
+Foundry must be installed (`forge` + `anvil`). If it is not on your PATH, set `FOUNDRY_BIN`
+or `FOUNDRY_DIR` before running the tests.
 
 ## Create a new project
 
@@ -24,7 +36,7 @@ bun run init -- --template page --dest ./my-page
 bun run init -- --template web3 --dest ./my-web3
 ```
 
-Use `--force` if the destination already has files.
+Use `--force` if the destination already has files. `--template` maps directly to a folder under `templates/`.
 
 Then inside your new project:
 
@@ -43,15 +55,63 @@ cp .env.example .env
 Fill in `.env`, then:
 
 ```bash
-bun run build
+bun run build web3
 bun run deploy
 ```
 
 Preview locally:
 
 ```bash
+bun run preview web3
+```
+
+`bun run preview <template>` always rebuilds that template before serving.
+
+Preview the static webpage template:
+
+```bash
+bun run build page
+bun run preview page
+```
+
+Aliases:
+
+- `bun run build:page` = `bun run build page`
+- `bun run build:web3` = `bun run build web3`
+- `bun run preview:page` = `bun run preview page`
+- `bun run preview:web3` = `bun run preview web3`
+
+`bun run build` and `bun run preview` require a template name unless a default is set.
+
+Set a default template (optional):
+
+```bash
+bun run default web3
+bun run build
 bun run preview
 ```
+
+This writes `.template.default` in the repo root.
+
+Custom templates:
+
+- Put a new template folder under `templates/` and run `bun run build <folder>` / `bun run preview <folder>`.
+- Folder names are the command arguments, so renames keep working without code changes.
+- Builds always write to `dist/` at the repo root; `bun run deploy` deploys that output.
+- `bun run deploy <folder>` forces a specific template (or set a default with `bun run default <folder>`).
+
+## Local dev (Anvil)
+
+This command starts Anvil, deploys Townsquare, writes `.env.local`, and builds the frontend.
+
+```bash
+bun run dev
+```
+
+Optional:
+
+- `ANVIL_PORT=8545 bun run dev` to choose the port.
+- Stop with Ctrl+C; Anvil will shut down.
 
 ## Townsquare template
 
@@ -75,7 +135,8 @@ Set these in `.env`:
 - `APP_CHAINS_JSON`: chain list + RPCs + explorers.
 - `APP_DEFAULT_CHAIN_ID`: default chain id.
 - `TOWNSQUARE_ADDRESSES_JSON`: deployed contract address per chain.
-- `ENS_RPC_URL`: mainnet RPC for ENS reverse lookup.
+- `ENS_CHAIN_ID`: which chain to use for ENS (defaults to `1`).
+- `ENS_RPC_URL`: optional override for the ENS RPC (otherwise pulled from `APP_CHAINS_JSON`).
 
 Example:
 
@@ -83,7 +144,7 @@ Example:
 APP_DEFAULT_CHAIN_ID=1
 APP_CHAINS_JSON='[{"id":1,"name":"Ethereum","rpcUrl":"https://eth.llamarpc.com","explorerUrl":"https://etherscan.io","nativeCurrency":{"name":"Ether","symbol":"ETH","decimals":18}}]'
 TOWNSQUARE_ADDRESSES_JSON='{"1":"0xYOUR_CONTRACT"}'
-ENS_RPC_URL="https://eth.llamarpc.com"
+ENS_CHAIN_ID=1
 ```
 
 ### Encryption keys
@@ -122,7 +183,9 @@ choose to deploy.
 
 - `ENS_NAME`
 - `PRIVATE_KEY`
-- `ETH_RPC_URL`
+- `APP_CHAINS_JSON` (used to resolve the ENS RPC via `ENS_CHAIN_ID`)
+- `ENS_CHAIN_ID` (defaults to `1`)
+- `ENS_RPC_URL` (optional override)
 
 Optional flags:
 
@@ -154,40 +217,42 @@ bun run deploy -- --no-resolver-switch
 
 ## Customize the UI
 
-- `src/main.ts`: main UI logic
-- `src/styles.css`: styles
-- `src/template.html`: document shell + metadata placeholders
-- `public/`: optional static assets (will be copied to `dist/`)
+For template builds, edit:
+
+- `templates/<template>/src/main.ts`: main UI logic
+- `templates/<template>/src/styles.css`: styles
+- `templates/<template>/src/template.html`: document shell + metadata placeholders
+- `templates/<template>/public/`: optional static assets (copied to `dist/`)
 
 ## Project layout
 
-```
+```text
 .
 ├── contracts/
 ├── templates/
-├── src/
+│   ├── page/
+│   │   └── src/
+│   └── web3/
+│       └── src/
+├── tools/
 │   ├── build.ts
-│   ├── config.ts
-│   ├── crypto.ts
 │   ├── deploy.ts
-│   ├── main.ts
-│   ├── preview.ts
-│   ├── styles.css
-│   ├── townsquareAbi.ts
-│   ├── template.html
-│   └── types.d.ts
+│   ├── dev.ts
+│   ├── init.ts
+│   └── preview.ts
 ├── public/
 ├── dist/
 ├── .env.example
 └── .gitignore
 ```
 
-## Skills (Cursor + Claude)
+## Skills (Cursor + Claude + Codex)
 
 This repo ships a project skill in:
 
 - `.cursor/skills/progressive-centralization-starter/`
 - `.claude/skills/progressive-centralization-starter/`
+- `.codex/skills/progressive-centralization-starter/`
 
 Use it when you want an LLM to bootstrap or deploy a new progressive centralization frontend.
 
@@ -199,5 +264,6 @@ Use it when you want an LLM to bootstrap or deploy a new progressive centralizat
 
 ## References
 
-- https://platform.claude.com/docs/en/agents-and-tools/agent-skills/quickstart
-- https://cursor.com/docs/context/skills
+- [Claude skills quickstart](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/quickstart)
+- [Cursor skills documentation](https://cursor.com/docs/context/skills)
+- [Codex skills documentation](https://developers.openai.com/codex/skills/)

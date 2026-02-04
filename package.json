@@ -4,10 +4,18 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "bun run src/build.ts",
-    "deploy": "bun run src/deploy.ts",
-    "init": "bun run src/init.ts",
-    "preview": "bun run src/preview.ts"
+    "build": "bun run tools/build.ts",
+    "build:page": "bun run build page",
+    "build:web3": "bun run build web3",
+    "default": "bun run tools/default.ts",
+    "dev": "bun run tools/dev.ts",
+    "deploy": "bun run tools/deploy.ts",
+    "init": "bun run tools/init.ts",
+    "preview": "bun run tools/preview.ts",
+    "preview:web3": "bun run preview web3",
+    "preview:page": "bun run preview page",
+    "test": "bun test",
+    "test:e2e": "bun test tests/e2e.anvil.test.ts"
   },
   "dependencies": {
     "@ar.io/sdk": "^3.23.0",
